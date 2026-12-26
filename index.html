@@ -117,7 +117,7 @@
   <details>
     <summary>特売データの置き場</summary>
     <label>GitHubのユーザー名<input id="ghOwner" autocomplete="off" autocapitalize="off"></label>
-    <label>リポジトリ名<input id="ghRepo" autocomplete="off" autocapitalize="off" placeholder="kaimono-data"></label>
+    <label>リポジトリ名<input id="ghRepo" autocomplete="off" autocapitalize="off"></label>
     <label>読み取り用の鍵<input id="ghToken" type="password" autocomplete="off" autocapitalize="off"></label>
     <button id="saveGh" class="primary" style="margin-top:10px">保存して読み込む</button>
     <div class="msg" id="ghMsg"></div>
@@ -130,7 +130,7 @@
     <button id="addSyn" style="margin-top:10px">足す</button>
     <div class="msg" id="synMsg"></div>
   </details>
-  <div class="msg">画面の版：4（2026/12/26）</div>
+  <div class="msg">画面の版：5（2026/12/26）</div>
 </main>
 
 <script src="matcher.js?v=4"></script>
@@ -237,7 +237,8 @@
   // ---- 特売データ（GitHubの非公開リポジトリから読む） ----
   function fetchSales(force) {
     var g = state.gh;
-    if (!g.owner || !g.repo || !g.token) { $('ghMsg').textContent = 'ユーザー名・リポジトリ名・鍵を入れてください'; if (force) $('hint').textContent = '右上の［設定］→「特売データの置き場」を入れてください'; return Promise.resolve(); }
+    if (!g.repo) g.repo = 'kaimono-data';   // 空欄なら決まった名前を使う
+    if (!g.owner || !g.repo || !g.token) { $('ghMsg').textContent = [g.owner ? '' : 'GitHubのユーザー名', g.token ? '' : '読み取り用の鍵'].filter(Boolean).join('と') + 'が空欄です'; if (force) $('hint').textContent = '右上の［設定］→「特売データの置き場」を入れてください'; return Promise.resolve(); }
     if (!force && Date.now() - state.salesFetchedAt < 60 * 60 * 1000) return Promise.resolve();
     $('salesInfo').textContent = '特売データを読み込み中…';
     var url = 'https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(g.repo) + '/contents/data/sales.json';
@@ -253,7 +254,7 @@
   }
   $('refresh').addEventListener('click', function () { fetchSales(true); });
   $('saveGh').addEventListener('click', function () {
-    state.gh = { owner: $('ghOwner').value.trim(), repo: $('ghRepo').value.trim(), token: $('ghToken').value.trim() };
+    state.gh = { owner: $('ghOwner').value.trim(), repo: $('ghRepo').value.trim() || 'kaimono-data', token: $('ghToken').value.trim() };
     save(); fetchSales(true);
   });
 
@@ -381,7 +382,7 @@
   if (history.state && history.state.settings) history.replaceState(null, '');
 
   // 起動時
-  $('ghOwner').value = state.gh.owner; $('ghRepo').value = state.gh.repo; $('ghToken').value = state.gh.token;
+  $('ghOwner').value = state.gh.owner; $('ghRepo').value = state.gh.repo || 'kaimono-data'; $('ghToken').value = state.gh.token;
   $('range').value = String(state.range || 2500);
   showHome(); renderAreas(); render(); fetchSales(false);
 })();
