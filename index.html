@@ -39,6 +39,11 @@
   li.item .del { border:none; background:none; color:var(--muted); font-size:20px; padding:4px 8px; }
   .deal { margin:6px 0 0 36px; font-size:14px; color:var(--sale); }
   #updateBar { display:block; width:100%; border-radius:0; padding:14px; background:#c2410c; border-color:#c2410c; font-weight:600; }
+  .msg.ok { color:var(--green); font-weight:600; }
+  .msg.ng { color:#dc2626; font-weight:600; }
+  button.loading { opacity:1; border-color:var(--green); }
+  button.loading::before { content:''; display:inline-block; width:14px; height:14px; margin-right:8px; vertical-align:-2px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
   .nodeal { margin:4px 0 0 36px; font-size:13px; color:var(--muted); }
   .deal a { color:inherit; }
   .deal .more { color:var(--muted); }
@@ -91,6 +96,7 @@
     <button id="clearDone">買ったものを消す</button>
     <button id="refresh">特売を読み込む</button>
   </div>
+  <div class="msg" id="loadMsg" role="status" aria-live="polite"></div>
 
 </main>
 
@@ -102,7 +108,9 @@
     <button id="copyPicks" class="primary" hidden>選んだお店をコピー</button>
     <textarea id="pickText" rows="5" readonly hidden></textarea>
     <div class="msg" id="pickMsg"></div>
-    <label>お店の種類</label>
+    <div class="sec" id="dataTitle" hidden>値段を出すお店（チラシを読み取り済み）</div>
+    <ul class="stores" id="dataList" style="margin:4px 0"></ul>
+    <div class="sec">お店の種類</div>
     <div class="cats" id="cats"></div>
 
     <div class="sec">探す市町村（いくつでも）</div>
@@ -149,8 +157,8 @@
   <div class="msg">画面の版：<span id="ver"></span></div>
 </main>
 
-<script src="matcher.js?v=7"></script>
-<script src="storequery.js?v=7"></script>
+<script src="matcher.js?v=9"></script>
+<script src="storequery.js?v=9"></script>
 <script>
 (function () {
   'use strict';
@@ -176,6 +184,26 @@
     return words.length;
   }
 
+  // 値段を出すお店：よく行くお店に選んだお店だけ。1店も選んでいなければ全部。設定のチェックで変えられる
+  function sameStore(a, b) { a = Matcher.normalize(a); b = Matcher.normalize(b); return !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0))); }
+  function isShown(st) {
+    var set = (state.showStores || {})[st.name];
+    if (set === true || set === false) return set;
+    var picks = state.picks || [];
+    return !picks.length || picks.some(function (p) { return (st.id && st.id === p.id) || sameStore(st.name, p.name); });
+  }
+  function shownSales() { return { stores: ((state.sales && state.sales.stores) || []).filter(isShown) }; }
+  function renderDataStores() {
+    var list = (state.sales && state.sales.stores) || [];
+    $('dataTitle').hidden = !list.length; $('dataList').innerHTML = '';
+    list.forEach(function (st) {
+      var li = document.createElement('li'), lb = document.createElement('label'), cb = document.createElement('input'), body = document.createElement('div'), sp = document.createElement('span');
+      lb.className = 'pickrow'; cb.type = 'checkbox'; cb.checked = isShown(st); body.className = 'body'; body.textContent = st.name + ' '; sp.textContent = (st.items || []).length + '品'; body.appendChild(sp);
+      cb.addEventListener('change', function () { state.showStores = state.showStores || {}; state.showStores[st.name] = cb.checked; save(); render(); });
+      lb.appendChild(cb); lb.appendChild(body); li.appendChild(lb); $('dataList').appendChild(li);
+    });
+  }
+
   function synonymsList() { return Matcher.mergeSynonyms(state.synonyms); }
 
   function md(s) { var p = s.split('-'); return Number(p[1]) + '/' + Number(p[2]); }
@@ -188,7 +216,7 @@
   function render() {
     var ul = $('list'); ul.innerHTML = '';
     if (!state.items.length) { var e = document.createElement('li'); e.className = 'empty'; e.textContent = '買うものを入れてください'; ul.appendChild(e); }
-    var syn = synonymsList();
+    var syn = synonymsList(), shown = shownSales();
     var sorted = state.items.filter(function (i) { return !i.done; }).concat(state.items.filter(function (i) { return i.done; }));
     sorted.forEach(function (it) {
       var li = document.createElement('li'); li.className = 'item' + (it.done ? ' done' : '');
@@ -200,7 +228,7 @@
       del.addEventListener('click', function () { state.items = state.items.filter(function (x) { return x.id !== it.id; }); save(); render(); });
       row.appendChild(cb); row.appendChild(nm); row.appendChild(del); li.appendChild(row);
       if (!it.done && state.sales) {
-        var deals = Matcher.findDeals(it.name, state.sales, syn);
+        var deals = Matcher.findDeals(it.name, shown, syn);
         if (deals.length) {
           var d = deals[0];
           var dv = document.createElement('div'); dv.className = 'deal';
@@ -216,20 +244,20 @@
             li.appendChild(dv); li.appendChild(list);
           } else li.appendChild(dv);
         } else {
-          var nd = document.createElement('div'); nd.className = 'nodeal'; nd.textContent = '登録したお店の特売にはありません'; li.appendChild(nd);
+          var nd = document.createElement('div'); nd.className = 'nodeal'; nd.textContent = shown.stores.length ? '選んだお店の特売にはありません' : '選んだお店のチラシは、まだ読み取っていません'; li.appendChild(nd);
         }
       }
       ul.appendChild(li);
     });
-    renderSalesInfo();
+    renderSalesInfo(); renderDataStores();
   }
 
   function renderSalesInfo() {
     var s = state.sales;
     if (!s) { $('salesInfo').textContent = '特売データ：まだ読み込んでいません'; return; }
     var t = s.updated ? new Date(s.updated) : null;
-    var count = (s.stores || []).reduce(function (n, st) { return n + (st.items || []).length; }, 0);
-    $('salesInfo').textContent = '特売データ：' + (t ? (t.getMonth() + 1) + '/' + t.getDate() + ' ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '更新' : '') + '（' + (s.stores || []).length + '店・' + count + '品）';
+    var on = shownSales().stores, count = on.reduce(function (n, st) { return n + (st.items || []).length; }, 0);
+    $('salesInfo').textContent = '特売データ：' + (t ? (t.getMonth() + 1) + '/' + t.getDate() + ' ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '更新' : '') + '（' + on.length + '店・' + count + '品）';
   }
 
   $('addBtn').addEventListener('click', function () { var n = addItems($('newItem').value); if (n) $('newItem').value = ''; });
@@ -251,22 +279,59 @@
   });
 
   // ---- 特売データ（GitHubの非公開リポジトリから読む） ----
+  function hm(d) { return d.getHours() + ':' + ('0' + d.getMinutes()).slice(-2); }
+  var loading = false;
+  function setLoading(on) {
+    loading = on;
+    [['refresh', '特売を読み込む'], ['saveGh', '保存して読み込む']].forEach(function (b) {
+      var el = $(b[0]); el.disabled = on; el.classList.toggle('loading', on); el.textContent = on ? '読み込み中…' : b[1];
+    });
+  }
+  // 結果の表示。kind：ok（できた）／ng（できなかった）
+  function showLoad(text, kind) {
+    ['loadMsg', 'ghMsg'].forEach(function (id) { $(id).textContent = text; $(id).className = 'msg ' + (kind || ''); });
+  }
   function fetchSales(force) {
     var g = state.gh;
+    if (loading) return Promise.resolve();
     if (!g.repo) g.repo = 'kaimono-data';   // 空欄なら決まった名前を使う
-    if (!g.owner || !g.repo || !g.token) { $('ghMsg').textContent = [g.owner ? '' : 'GitHubのユーザー名', g.token ? '' : '読み取り用の鍵'].filter(Boolean).join('と') + 'が空欄です'; if (force) $('hint').textContent = '右上の［設定］→「特売データの置き場」を入れてください'; return Promise.resolve(); }
+    if (!g.owner || !g.token) {
+      var lack = [g.owner ? '' : 'GitHubのユーザー名', g.token ? '' : '読み取り用の鍵'].filter(Boolean).join('と') + 'が空欄です';
+      $('ghMsg').textContent = lack;
+      if (force) showLoad(lack + '。右上の［設定］→「特売データの置き場」に入れてください', 'ng');
+      return Promise.resolve();
+    }
     if (!force && Date.now() - state.salesFetchedAt < 60 * 60 * 1000) return Promise.resolve();
-    $('salesInfo').textContent = '特売データを読み込み中…';
+    var before = state.sales && state.sales.updated, start = Date.now();
+    setLoading(true); showLoad('特売データを読み込んでいます…');
     var url = 'https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(g.repo) + '/contents/data/sales.json';
-    return fetch(url, { headers: { 'Authorization': 'Bearer ' + g.token, 'Accept': 'application/vnd.github.raw+json' }, cache: 'no-store' })
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 20000);
+    // 一瞬で終わっても、読み込んだことが見えるように少しだけ待つ
+    var wait = function () { return new Promise(function (r) { setTimeout(r, force ? Math.max(0, 700 - (Date.now() - start)) : 0); }); };
+    return fetch(url, { headers: { 'Authorization': 'Bearer ' + g.token, 'Accept': 'application/vnd.github.raw+json' }, cache: 'no-store', signal: ctl ? ctl.signal : undefined })
       .then(function (r) {
         if (r.status === 401) throw new Error('鍵が正しくないか、期限が切れています');
         if (r.status === 404) throw new Error('リポジトリかデータが見つかりません（名前と鍵の対象を確かめてください）');
-        if (!r.ok) throw new Error('読み込めませんでした（' + r.status + '）');
+        if (!r.ok) throw new Error('GitHubから ' + r.status + ' が返りました');
         return r.json();
       })
-      .then(function (data) { state.sales = data; state.salesFetchedAt = Date.now(); save(); render(); $('ghMsg').textContent = '読み込みました'; if (force) $('hint').textContent = '特売を読み込みました'; })
-      .catch(function (e) { $('ghMsg').textContent = e.message; $('hint').textContent = '特売：' + e.message; renderSalesInfo(); });
+      .then(function (data) {
+        return wait().then(function () {
+          state.sales = data; state.salesFetchedAt = Date.now(); save(); render();
+          var on = shownSales().stores, n = on.reduce(function (a, st) { return a + (st.items || []).length; }, 0);
+          showLoad('✓ ' + hm(new Date()) + ' に読み込みました（' + on.length + '店・' + n + '品）。' +
+            (before && before === data.updated ? '前回から新しいチラシはありません' : '新しい特売に変わりました'), 'ok');
+        });
+      })
+      .catch(function (e) {
+        return wait().then(function () {
+          var m = e.name === 'AbortError' ? '時間がかかりすぎたので止めました。電波のよい所でもう一度押してください'
+            : (e instanceof TypeError ? '通信できませんでした。電波を確かめて、もう一度押してください' : e.message);
+          showLoad('読み込めませんでした：' + m, 'ng');
+        });
+      })
+      .then(function () { clearTimeout(timer); setLoading(false); renderSalesInfo(); });
   }
   $('refresh').addEventListener('click', function () { fetchSales(true); });
   $('saveGh').addEventListener('click', function () {
@@ -347,7 +412,7 @@
   function setPick(x, on) {
     state.picks = state.picks.filter(function (p) { return p.id !== x.id; });
     if (on) state.picks.push({ id: x.id, name: x.name, kind: x.kind, addr: x.addr, lat: x.lat, lng: x.lng });
-    save(); renderPicks();
+    save(); renderPicks(); render();
   }
   function renderPicks() {
     var n = state.picks.length;
@@ -455,7 +520,7 @@
   if (history.state && history.state.settings) history.replaceState(null, '');
 
   // ---- 新しい画面が出ていないか（開いたとき・アプリに戻ったとき） ----
-  var VERSION = 7;
+  var VERSION = 9;
   $('ver').textContent = VERSION;
   var newest = VERSION;
   function checkVersion() {
