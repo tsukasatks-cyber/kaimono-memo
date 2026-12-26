@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f7d4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="買い物メモ">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>買い物メモ</title>
+<style>
+  :root { --green:#2f7d4f; --bg:#f6f7f5; --card:#fff; --text:#1d1f1c; --muted:#6b706a; --line:#e2e5e0; --sale:#c2410c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151714; --card:#1f221e; --text:#eef0ec; --muted:#9aa096; --line:#333832; --sale:#fb923c; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); font-size:17px; padding-bottom:env(safe-area-inset-bottom); }
+  header { background:var(--green); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 16px 12px; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:20px; }
+  header .sub { font-size:13px; opacity:.9; margin-top:2px; }
+  main { padding:12px; max-width:640px; margin:0 auto; }
+  .add { display:flex; gap:8px; }
+  .add input { flex:1; font-size:17px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); min-width:0; }
+  button { font-size:16px; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  button.primary { background:var(--green); color:#fff; border-color:var(--green); }
+  button.mic.on { background:#dc2626; color:#fff; border-color:#dc2626; }
+  .hint { font-size:13px; color:var(--muted); margin:6px 2px 0; min-height:1em; }
+  ul { list-style:none; padding:0; margin:12px 0; }
+  li.item { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  li.item .row { display:flex; align-items:center; gap:10px; }
+  li.item input[type=checkbox] { width:26px; height:26px; flex:none; accent-color:var(--green); }
+  li.item .name { flex:1; word-break:break-all; }
+  li.item.done .name { text-decoration:line-through; color:var(--muted); }
+  li.item .del { border:none; background:none; color:var(--muted); font-size:20px; padding:4px 8px; }
+  .deal { margin:6px 0 0 36px; font-size:14px; color:var(--sale); }
+  .deal a { color:inherit; }
+  .deal .more { color:var(--muted); }
+  .deal-list { margin:4px 0 0 36px; font-size:13px; color:var(--muted); }
+  .bar { display:flex; gap:8px; justify-content:space-between; align-items:center; margin:4px 0 12px; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:10px; }
+  summary { font-weight:600; }
+  label { display:block; font-size:14px; color:var(--muted); margin-top:10px; }
+  details input, details select { width:100%; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); margin-top:4px; }
+  .stores li { padding:6px 0; border-bottom:1px solid var(--line); font-size:15px; }
+  .stores li span { color:var(--muted); font-size:13px; }
+  .msg { font-size:14px; margin-top:8px; color:var(--muted); white-space:pre-wrap; }
+  .cats label { display:flex; align-items:center; gap:8px; color:var(--text); font-size:15px; margin-top:6px; }
+  .cats input { width:22px; height:22px; margin:0; accent-color:var(--green); }
+  .sec { font-weight:600; margin-top:16px; padding-top:10px; border-top:1px solid var(--line); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { background:var(--bg); border:1px solid var(--line); border-radius:999px; padding:4px 6px 4px 12px; font-size:14px; display:flex; align-items:center; gap:4px; }
+  .chip button { border:none; background:none; padding:2px 6px; font-size:16px; color:var(--muted); }
+  .stores a { font-size:13px; margin-left:6px; }
+  .empty { color:var(--muted); text-align:center; padding:24px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>買い物メモ</h1>
+  <div class="sub" id="salesInfo">特売データ：まだ読み込んでいません</div>
+</header>
+<main>
+  <div class="add">
+    <input id="newItem" type="text" placeholder="買うもの（例：キッチンペーパー）" enterkeyhint="done" autocomplete="off">
+    <button id="micBtn" class="mic" aria-label="音声で入力">音声</button>
+    <button id="addBtn" class="primary">追加</button>
+  </div>
+  <div class="hint" id="hint"></div>
+
+  <ul id="list"></ul>
+  <div class="bar">
+    <button id="clearDone">買ったものを消す</button>
+    <button id="refresh">特売を読み込む</button>
+  </div>
+
+  <details id="setHome">
+    <summary>お店を探す</summary>
+    <label>お店の種類</label>
+    <div class="cats" id="cats"></div>
+
+    <div class="sec">探す市町村（いくつでも）</div>
+    <label>県<select id="prefSel"></select></label>
+    <label>市町村<input id="muniInput" list="muniList" placeholder="一覧から選ぶか、入力（例：○○市）" autocomplete="off"></label>
+    <datalist id="muniList"></datalist>
+    <div class="msg" id="muniMsg"></div>
+    <button id="addArea" style="margin-top:8px">この市町村を足す</button>
+    <div class="chips" id="areaChips"></div>
+    <button id="findArea" class="primary" style="margin-top:10px">選んだ市町村で探す</button>
+
+    <div class="sec">自宅の近くで探す</div>
+    <button id="homeBtn">今いる場所を自宅にする</button>
+    <div class="msg" id="homeMsg"></div>
+    <label>探す範囲
+      <select id="range">
+        <option value="2500">車で5分くらい（約2.5km）</option>
+        <option value="5000">車で10分くらい（約5km）</option>
+      </select>
+    </label>
+    <button id="findStores" style="margin-top:10px">自宅の近くで探す</button>
+
+    <div class="msg" id="storeMsg"></div>
+    <ul class="stores" id="storeList"></ul>
+  </details>
+
+  <details>
+    <summary>特売データの置き場</summary>
+    <label>GitHubのユーザー名<input id="ghOwner" autocomplete="off" autocapitalize="off"></label>
+    <label>リポジトリ名<input id="ghRepo" autocomplete="off" autocapitalize="off" placeholder="kaimono-data"></label>
+    <label>読み取り用の鍵<input id="ghToken" type="password" autocomplete="off" autocapitalize="off"></label>
+    <button id="saveGh" class="primary" style="margin-top:10px">保存して読み込む</button>
+    <div class="msg" id="ghMsg"></div>
+  </details>
+
+  <details>
+    <summary>言い換えを足す</summary>
+    <label>品目<input id="synItem" placeholder="例：キッチンペーパー"></label>
+    <label>チラシでの書き方（読点で区切る）<input id="synWords" placeholder="例：ペーパータオル、クッキングペーパー"></label>
+    <button id="addSyn" style="margin-top:10px">足す</button>
+    <div class="msg" id="synMsg"></div>
+  </details>
+</main>
+
+<script src="matcher.js"></script>
+<script src="storequery.js"></script>
+<script>
+(function () {
+  'use strict';
+  var KEY = 'kaimono-v1';
+  var state = load();
+  var $ = function (id) { return document.getElementById(id); };
+
+  function load() {
+    try { var s = JSON.parse(localStorage.getItem(KEY)); if (s) return s; } catch (e) {}
+    return { items: [], home: null, range: 2500, gh: { owner: '', repo: '', token: '' }, sales: null, salesFetchedAt: 0, synonyms: {} };
+  }
+  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+
+  // ---- 品目の追加と表示 ----
+  function addItems(text) {
+    var words = String(text || '').split(/[\s\u3000、,，]+/).map(function (w) { return w.trim(); }).filter(Boolean);
+    words.forEach(function (w) {
+      if (!state.items.some(function (it) { return !it.done && Matcher.normalize(it.name) === Matcher.normalize(w); })) {
+        state.items.push({ id: Date.now() + Math.random(), name: w, done: false });
+      }
+    });
+    save(); render();
+    return words.length;
+  }
+
+  function synonymsList() { return Matcher.mergeSynonyms(state.synonyms); }
+
+  function yen(d) { return d.priceText || (d.price != null ? d.price.toLocaleString('ja-JP') + '円' : '価格不明'); }
+
+  function render() {
+    var ul = $('list'); ul.innerHTML = '';
+    if (!state.items.length) { var e = document.createElement('li'); e.className = 'empty'; e.textContent = '買うものを入れてください'; ul.appendChild(e); }
+    var syn = synonymsList();
+    var sorted = state.items.filter(function (i) { return !i.done; }).concat(state.items.filter(function (i) { return i.done; }));
+    sorted.forEach(function (it) {
+      var li = document.createElement('li'); li.className = 'item' + (it.done ? ' done' : '');
+      var row = document.createElement('div'); row.className = 'row';
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = it.done;
+      cb.addEventListener('change', function () { it.done = cb.checked; save(); render(); });
+      var nm = document.createElement('span'); nm.className = 'name'; nm.textContent = it.name;
+      var del = document.createElement('button'); del.className = 'del'; del.textContent = '×'; del.setAttribute('aria-label', it.name + 'を消す');
+      del.addEventListener('click', function () { state.items = state.items.filter(function (x) { return x.id !== it.id; }); save(); render(); });
+      row.appendChild(cb); row.appendChild(nm); row.appendChild(del); li.appendChild(row);
+      if (!it.done && state.sales) {
+        var deals = Matcher.findDeals(it.name, state.sales, syn);
+        if (deals.length) {
+          var d = deals[0];
+          var dv = document.createElement('div'); dv.className = 'deal';
+          var a = document.createElement('a'); a.href = d.url || '#'; a.target = '_blank'; a.rel = 'noopener';
+          a.textContent = '今は' + d.store + 'が安い：' + d.name + ' ' + yen(d);
+          dv.appendChild(a);
+          if (deals.length > 1) {
+            var more = document.createElement('span'); more.className = 'more'; more.textContent = '（ほか' + (deals.length - 1) + '件）';
+            dv.appendChild(more);
+            var list = document.createElement('div'); list.className = 'deal-list'; list.hidden = true;
+            deals.slice(1, 8).forEach(function (x) { var p = document.createElement('div'); p.textContent = x.store + '：' + x.name + ' ' + yen(x); list.appendChild(p); });
+            more.addEventListener('click', function () { list.hidden = !list.hidden; });
+            li.appendChild(dv); li.appendChild(list);
+          } else li.appendChild(dv);
+        }
+      }
+      ul.appendChild(li);
+    });
+    renderSalesInfo();
+  }
+
+  function renderSalesInfo() {
+    var s = state.sales;
+    if (!s) { $('salesInfo').textContent = '特売データ：まだ読み込んでいません'; return; }
+    var t = s.updated ? new Date(s.updated) : null;
+    var count = (s.stores || []).reduce(function (n, st) { return n + (st.items || []).length; }, 0);
+    $('salesInfo').textContent = '特売データ：' + (t ? (t.getMonth() + 1) + '/' + t.getDate() + ' ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') + '更新' : '') + '（' + (s.stores || []).length + '店・' + count + '品）';
+  }
+
+  $('addBtn').addEventListener('click', function () { var n = addItems($('newItem').value); if (n) $('newItem').value = ''; });
+  $('newItem').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('addBtn').click(); } });
+  $('clearDone').addEventListener('click', function () { state.items = state.items.filter(function (i) { return !i.done; }); save(); render(); });
+
+  // ---- 音声入力 ----
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null;
+  $('micBtn').addEventListener('click', function () {
+    if (!SR) { $('hint').textContent = 'この画面では音声ボタンが使えません。入力欄を押して、キーボードのマイクで話してください。'; $('newItem').focus(); return; }
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = 'ja-JP'; rec.interimResults = false; rec.maxAlternatives = 1;
+    $('micBtn').classList.add('on'); $('hint').textContent = '話してください（例：「キッチンペーパー 牛乳 卵」）';
+    rec.onresult = function (e) { var t = e.results[0][0].transcript; var n = addItems(t); $('hint').textContent = '「' + t + '」から' + n + '件入れました'; };
+    rec.onerror = function (e) { $('hint').textContent = '音声がうまく取れませんでした（' + e.error + '）。キーボードのマイクも使えます。'; };
+    rec.onend = function () { rec = null; $('micBtn').classList.remove('on'); };
+    try { rec.start(); } catch (err) { rec = null; $('micBtn').classList.remove('on'); $('hint').textContent = '音声ボタンを始められませんでした。キーボードのマイクも使えます。'; }
+  });
+
+  // ---- 特売データ（GitHubの非公開リポジトリから読む） ----
+  function fetchSales(force) {
+    var g = state.gh;
+    if (!g.owner || !g.repo || !g.token) { $('ghMsg').textContent = 'ユーザー名・リポジトリ名・鍵を入れてください'; return Promise.resolve(); }
+    if (!force && Date.now() - state.salesFetchedAt < 60 * 60 * 1000) return Promise.resolve();
+    $('salesInfo').textContent = '特売データを読み込み中…';
+    var url = 'https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(g.repo) + '/contents/data/sales.json';
+    return fetch(url, { headers: { 'Authorization': 'Bearer ' + g.token, 'Accept': 'application/vnd.github.raw+json' }, cache: 'no-store' })
+      .then(function (r) {
+        if (r.status === 401) throw new Error('鍵が正しくないか、期限が切れています');
+        if (r.status === 404) throw new Error('リポジトリかデータが見つかりません（名前と鍵の対象を確かめてください）');
+        if (!r.ok) throw new Error('読み込めませんでした（' + r.status + '）');
+        return r.json();
+      })
+      .then(function (data) { state.sales = data; state.salesFetchedAt = Date.now(); save(); render(); $('ghMsg').textContent = '読み込みました'; })
+      .catch(function (e) { $('ghMsg').textContent = e.message; renderSalesInfo(); });
+  }
+  $('refresh').addEventListener('click', function () { fetchSales(true); });
+  $('saveGh').addEventListener('click', function () {
+    state.gh = { owner: $('ghOwner').value.trim(), repo: $('ghRepo').value.trim(), token: $('ghToken').value.trim() };
+    save(); fetchSales(true);
+  });
+
+  // ---- お店を探す（OpenStreetMapの公開データ） ----
+  var OVERPASS = 'https://overpass-api.de/api/interpreter';
+  function overpass(query) {
+    return fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+      .then(function (res) {
+        if (res.status === 429 || res.status === 504) throw new Error('地図データが混み合っています。少し待ってからもう一度押してください');
+        if (!res.ok) throw new Error('地図データが読めませんでした（' + res.status + '）');
+        return res.json();
+      });
+  }
+  if (!state.areas) state.areas = [];
+  if (!state.cats) state.cats = StoreQuery.CATEGORIES.filter(function (c) { return c.on; }).map(function (c) { return c.id; });
+
+  // 種類のチェック
+  StoreQuery.CATEGORIES.forEach(function (c) {
+    var lb = document.createElement('label'); var cb = document.createElement('input'); cb.type = 'checkbox';
+    cb.checked = state.cats.indexOf(c.id) >= 0;
+    cb.addEventListener('change', function () {
+      state.cats = state.cats.filter(function (x) { return x !== c.id; }); if (cb.checked) state.cats.push(c.id); save();
+    });
+    lb.appendChild(cb); lb.appendChild(document.createTextNode(c.label)); $('cats').appendChild(lb);
+  });
+
+  // 県と市町村
+  (function () { var o0 = document.createElement('option'); o0.value = ''; o0.textContent = '県を選んでください'; $('prefSel').appendChild(o0); })();
+  StoreQuery.PREFS.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = p; $('prefSel').appendChild(o); });
+  $('prefSel').value = state.lastPref || '';
+  var muniCache = {};
+  function loadMunis() {
+    var pref = $('prefSel').value; state.lastPref = pref; save();
+    $('muniList').innerHTML = '';
+    if (!pref) { $('muniMsg').textContent = ''; return; }
+    if (muniCache[pref]) return fillMunis(muniCache[pref]);
+    $('muniMsg').textContent = pref + 'の市町村を読み込んでいます…';
+    overpass(StoreQuery.muniListQuery(pref)).then(function (d) {
+      muniCache[pref] = StoreQuery.parseMuniList(d); fillMunis(muniCache[pref]);
+    }).catch(function (e) { $('muniMsg').textContent = e.message + '。市町村名は入力でも足せます。'; });
+  }
+  function fillMunis(list) {
+    list.forEach(function (n) { var o = document.createElement('option'); o.value = n; $('muniList').appendChild(o); });
+    $('muniMsg').textContent = list.length ? '市町村の欄を押すと一覧から選べます（' + list.length + '件）' : '一覧が読めなかったので、市町村名を入力してください';
+  }
+  $('prefSel').addEventListener('change', loadMunis);
+  $('setHome').addEventListener('toggle', function () { if ($('setHome').open && !$('muniList').children.length) loadMunis(); });
+
+  function renderAreas() {
+    var box = $('areaChips'); box.innerHTML = '';
+    if (!state.areas.length) { var m = document.createElement('span'); m.className = 'msg'; m.textContent = 'まだ市町村を選んでいません'; box.appendChild(m); return; }
+    state.areas.forEach(function (a, i) {
+      var c = document.createElement('span'); c.className = 'chip'; c.textContent = a.pref + ' ' + a.muni;
+      var x = document.createElement('button'); x.textContent = '×'; x.setAttribute('aria-label', a.muni + 'を外す');
+      x.addEventListener('click', function () { state.areas.splice(i, 1); save(); renderAreas(); });
+      c.appendChild(x); box.appendChild(c);
+    });
+  }
+  $('addArea').addEventListener('click', function () {
+    var pref = $('prefSel').value, muni = $('muniInput').value.trim();
+    if (!pref) { $('muniMsg').textContent = '先に県を選んでください'; return; }
+    if (!muni) { $('muniMsg').textContent = '市町村を選ぶか入力してください'; return; }
+    if (!state.areas.some(function (a) { return a.pref === pref && a.muni === muni; })) state.areas.push({ pref: pref, muni: muni });
+    $('muniInput').value = ''; save(); renderAreas();
+  });
+
+  function showStores(promise, home) {
+    $('storeMsg').textContent = '探しています…'; $('storeList').innerHTML = '';
+    promise.then(function (d) {
+      var rows = StoreQuery.parseStores(d, home);
+      $('storeMsg').textContent = rows.length + '店見つかりました。トクバイに載っているお店を、データの置き場の stores.json に登録します。';
+      rows.forEach(function (x) {
+        var li = document.createElement('li'); li.textContent = x.name + ' ';
+        var sp = document.createElement('span');
+        sp.textContent = x.kind + (x.dist != null ? '・約' + x.dist.toFixed(1) + 'km' : '') + (x.addr ? '・' + x.addr : '');
+        li.appendChild(sp);
+        var a = document.createElement('a'); a.href = 'https://www.google.com/search?q=' + encodeURIComponent('トクバイ ' + x.name); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'トクバイで探す';
+        li.appendChild(a); $('storeList').appendChild(li);
+      });
+    }).catch(function (e) { $('storeMsg').textContent = e.message; });
+  }
+  $('findArea').addEventListener('click', function () {
+    if (!state.areas.length) { $('storeMsg').textContent = '先に市町村を足してください'; return; }
+    var query = StoreQuery.areaQuery(state.areas, state.cats);
+    if (!query) { $('storeMsg').textContent = 'お店の種類を1つ以上選んでください'; return; }
+    showStores(overpass(query), state.home);
+  });
+
+  function showHome() { $('homeMsg').textContent = state.home ? '自宅を設定済みです（' + new Date(state.home.at).toLocaleDateString('ja-JP') + '）' : 'まだ自宅を設定していません'; }
+  $('homeBtn').addEventListener('click', function () {
+    if (!navigator.geolocation) { $('homeMsg').textContent = 'この画面では位置情報が使えません'; return; }
+    $('homeMsg').textContent = '位置を確かめています…';
+    navigator.geolocation.getCurrentPosition(function (p) {
+      state.home = { lat: p.coords.latitude, lng: p.coords.longitude, at: Date.now() }; save(); showHome();
+    }, function (e) { $('homeMsg').textContent = '位置が取れませんでした（' + e.message + '）。位置情報の許可を確かめてください。'; }, { enableHighAccuracy: true, timeout: 15000 });
+  });
+  $('range').addEventListener('change', function () { state.range = Number($('range').value); save(); });
+  $('findStores').addEventListener('click', function () {
+    if (!state.home) { $('storeMsg').textContent = '先に自宅を設定してください'; return; }
+    var query = StoreQuery.aroundQuery(state.home, state.range || 2500, state.cats);
+    if (!query) { $('storeMsg').textContent = 'お店の種類を1つ以上選んでください'; return; }
+    showStores(overpass(query), state.home);
+  });
+
+  // ---- 言い換え ----
+  $('addSyn').addEventListener('click', function () {
+    var k = $('synItem').value.trim(); var ws = $('synWords').value.split(/[、,，\s]+/).map(function (w) { return w.trim(); }).filter(Boolean);
+    if (!k || !ws.length) { $('synMsg').textContent = '品目と書き方を入れてください'; return; }
+    state.synonyms[k] = (state.synonyms[k] || []).concat(ws); save(); render();
+    $('synMsg').textContent = '「' + k + '」に ' + ws.join('、') + ' を足しました'; $('synWords').value = '';
+  });
+
+  // 起動時
+  $('ghOwner').value = state.gh.owner; $('ghRepo').value = state.gh.repo; $('ghToken').value = state.gh.token;
+  $('range').value = String(state.range || 2500);
+  showHome(); renderAreas(); render(); fetchSales(false);
+})();
+</script>
+</body>
+</html>
