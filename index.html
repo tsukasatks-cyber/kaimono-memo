@@ -17,6 +17,10 @@
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; background:var(--bg); color:var(--text); font-size:17px; padding-bottom:env(safe-area-inset-bottom); }
   header { background:var(--green); color:#fff; padding:calc(12px + env(safe-area-inset-top)) 16px 12px; position:sticky; top:0; z-index:5; }
+  header { display:flex; align-items:center; gap:12px; }
+  header .ttl { flex:1; min-width:0; }
+  header button { background:transparent; color:#fff; border-color:rgba(255,255,255,.7); flex:none; }
+  [hidden] { display:none !important; }
   header h1 { margin:0; font-size:20px; }
   header .sub { font-size:13px; opacity:.9; margin-top:2px; }
   main { padding:12px; max-width:640px; margin:0 auto; }
@@ -57,10 +61,13 @@
 </head>
 <body>
 <header>
-  <h1>買い物メモ</h1>
-  <div class="sub" id="salesInfo">特売データ：まだ読み込んでいません</div>
+  <div class="ttl">
+    <h1 id="title">買い物メモ</h1>
+    <div class="sub" id="salesInfo">特売データ：まだ読み込んでいません</div>
+  </div>
+  <button id="settingsBtn">設定</button>
 </header>
-<main>
+<main id="listView">
   <div class="add">
     <input id="newItem" type="text" placeholder="買うもの（例：キッチンペーパー）" enterkeyhint="done" autocomplete="off">
     <button id="micBtn" class="mic" aria-label="音声で入力">音声</button>
@@ -74,6 +81,9 @@
     <button id="refresh">特売を読み込む</button>
   </div>
 
+</main>
+
+<main id="settingsView" hidden>
   <details id="setHome">
     <summary>お店を探す</summary>
     <label>お店の種類</label>
@@ -218,7 +228,7 @@
   // ---- 特売データ（GitHubの非公開リポジトリから読む） ----
   function fetchSales(force) {
     var g = state.gh;
-    if (!g.owner || !g.repo || !g.token) { $('ghMsg').textContent = 'ユーザー名・リポジトリ名・鍵を入れてください'; return Promise.resolve(); }
+    if (!g.owner || !g.repo || !g.token) { $('ghMsg').textContent = 'ユーザー名・リポジトリ名・鍵を入れてください'; if (force) $('hint').textContent = '右上の［設定］→「特売データの置き場」を入れてください'; return Promise.resolve(); }
     if (!force && Date.now() - state.salesFetchedAt < 60 * 60 * 1000) return Promise.resolve();
     $('salesInfo').textContent = '特売データを読み込み中…';
     var url = 'https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(g.repo) + '/contents/data/sales.json';
@@ -229,8 +239,8 @@
         if (!r.ok) throw new Error('読み込めませんでした（' + r.status + '）');
         return r.json();
       })
-      .then(function (data) { state.sales = data; state.salesFetchedAt = Date.now(); save(); render(); $('ghMsg').textContent = '読み込みました'; })
-      .catch(function (e) { $('ghMsg').textContent = e.message; renderSalesInfo(); });
+      .then(function (data) { state.sales = data; state.salesFetchedAt = Date.now(); save(); render(); $('ghMsg').textContent = '読み込みました'; if (force) $('hint').textContent = '特売を読み込みました'; })
+      .catch(function (e) { $('ghMsg').textContent = e.message; $('hint').textContent = '特売：' + e.message; renderSalesInfo(); });
   }
   $('refresh').addEventListener('click', function () { fetchSales(true); });
   $('saveGh').addEventListener('click', function () {
@@ -346,6 +356,20 @@
     state.synonyms[k] = (state.synonyms[k] || []).concat(ws); save(); render();
     $('synMsg').textContent = '「' + k + '」に ' + ws.join('、') + ' を足しました'; $('synWords').value = '';
   });
+
+  // ---- 設定の画面（右上のボタンで開く。スマホの「戻る」でも閉じる） ----
+  function showSettings(on) {
+    $('settingsView').hidden = !on; $('listView').hidden = on;
+    $('title').textContent = on ? '設定' : '買い物メモ';
+    $('settingsBtn').textContent = on ? '戻る' : '設定';
+    window.scrollTo(0, 0);
+  }
+  $('settingsBtn').addEventListener('click', function () {
+    if ($('settingsView').hidden) { history.pushState({ settings: true }, ''); showSettings(true); }
+    else history.back();
+  });
+  window.addEventListener('popstate', function (e) { showSettings(!!(e.state && e.state.settings)); });
+  if (history.state && history.state.settings) history.replaceState(null, '');
 
   // 起動時
   $('ghOwner').value = state.gh.owner; $('ghRepo').value = state.gh.repo; $('ghToken').value = state.gh.token;
