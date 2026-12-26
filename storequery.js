@@ -83,7 +83,9 @@
       var key = el.type + el.id;
       if (seen[key]) return; seen[key] = 1;
       var addr = [t['addr:city'], t['addr:suburb'] || t['addr:quarter']].filter(Boolean).join('');
-      rows.push({ name: name, kind: kindLabel(t.shop), addr: addr, dist: (home && lat != null) ? km(home, { lat: lat, lng: lng }) : null });
+      // 「コスモス」のように支店名が別の欄にあるときは、つなげる
+      if (t.branch && name.indexOf(t.branch) < 0) name += ' ' + t.branch;
+      rows.push({ id: key, lat: lat != null ? lat : null, lng: lng != null ? lng : null, name: name, kind: kindLabel(t.shop), addr: addr, dist: (home && lat != null) ? km(home, { lat: lat, lng: lng }) : null });
     });
     rows.sort(function (a, b) {
       if (a.dist != null && b.dist != null) return a.dist - b.dist;

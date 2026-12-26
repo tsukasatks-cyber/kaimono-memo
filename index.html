@@ -56,7 +56,15 @@
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .chip { background:var(--bg); border:1px solid var(--line); border-radius:999px; padding:4px 6px 4px 12px; font-size:14px; display:flex; align-items:center; gap:4px; }
   .chip button { border:none; background:none; padding:2px 6px; font-size:16px; color:var(--muted); }
-  .stores a { font-size:13px; margin-left:6px; }
+  #storeMsg { scroll-margin-top:110px; }
+  .stores a { font-size:13px; margin-left:38px; }
+  .stores a + a { margin-left:14px; }
+  .stores .pickrow, .stores .pick { display:flex; align-items:center; gap:12px; margin:0; font-size:16px; color:var(--text); }
+  .stores .pickrow { min-height:40px; }
+  .stores .pickrow input { width:26px; height:26px; flex:none; margin:0; accent-color:var(--green); }
+  .stores .body { flex:1; min-width:0; word-break:break-word; }
+  .stores .pick button { border:none; background:none; color:var(--muted); font-size:20px; padding:4px 10px; }
+  textarea { width:100%; font-size:14px; margin-top:8px; }
   .empty { color:var(--muted); text-align:center; padding:24px 0; }
 </style>
 </head>
@@ -87,6 +95,11 @@
 <main id="settingsView" hidden>
   <details id="setHome">
     <summary>お店を探す</summary>
+    <div class="sec" id="pickTitle" style="border-top:none;margin-top:6px">よく行くお店（0店）</div>
+    <ul class="stores" id="pickList" style="margin:4px 0"></ul>
+    <button id="copyPicks" class="primary" hidden>選んだお店をコピー</button>
+    <textarea id="pickText" rows="5" readonly hidden></textarea>
+    <div class="msg" id="pickMsg"></div>
     <label>お店の種類</label>
     <div class="cats" id="cats"></div>
 
@@ -111,6 +124,7 @@
     <button id="findStores" style="margin-top:10px">自宅の近くで探す</button>
 
     <div class="msg" id="storeMsg"></div>
+    <input id="storeFilter" placeholder="店名でしぼり込む" autocomplete="off" hidden>
     <ul class="stores" id="storeList"></ul>
   </details>
 
@@ -130,11 +144,11 @@
     <button id="addSyn" style="margin-top:10px">足す</button>
     <div class="msg" id="synMsg"></div>
   </details>
-  <div class="msg">画面の版：5（2026/12/26）</div>
+  <div class="msg">画面の版：6（2026/12/26）</div>
 </main>
 
-<script src="matcher.js?v=4"></script>
-<script src="storequery.js?v=4"></script>
+<script src="matcher.js?v=6"></script>
+<script src="storequery.js?v=6"></script>
 <script>
 (function () {
   'use strict';
@@ -321,18 +335,75 @@
     $('muniInput').value = ''; save(); renderAreas();
   });
 
+  // よく行くお店（チェックしたお店）。この端末の中に保存する
+  if (!state.picks) state.picks = [];
+  var MAX_PICKS = 15;
+  function isPicked(id) { return state.picks.some(function (p) { return p.id === id; }); }
+  function storeInfo(x) { return x.kind + (x.dist != null ? '・約' + x.dist.toFixed(1) + 'km' : '') + (x.addr ? '・' + x.addr : ''); }
+  function mapUrl(x) { return 'https://www.google.com/maps/search/?api=1&query=' + x.lat + ',' + x.lng; }
+  function link(text, url) { var a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; return a; }
+  function setPick(x, on) {
+    state.picks = state.picks.filter(function (p) { return p.id !== x.id; });
+    if (on) state.picks.push({ id: x.id, name: x.name, kind: x.kind, addr: x.addr, lat: x.lat, lng: x.lng });
+    save(); renderPicks();
+  }
+  function renderPicks() {
+    var n = state.picks.length;
+    $('pickTitle').textContent = 'よく行くお店（' + n + '店）';
+    $('copyPicks').hidden = !n;
+    $('pickMsg').textContent = !n ? '下で探して、よく行くお店にチェックを入れてください（3〜5店がおすすめ）' : (n > 5 ? '5店を超えています。多いほど、チラシの読み取りに費用と時間がかかります' : '');
+    $('pickList').innerHTML = '';
+    state.picks.forEach(function (p) {
+      var li = document.createElement('li'); li.className = 'pick';
+      var nm = document.createElement('div'); nm.className = 'body'; nm.textContent = p.name + ' ';
+      var sp = document.createElement('span'); sp.textContent = storeInfo(p); nm.appendChild(sp);
+      var x = document.createElement('button'); x.textContent = '×'; x.setAttribute('aria-label', p.name + 'を外す');
+      x.addEventListener('click', function () {
+        setPick(p, false);
+        [].forEach.call($('storeList').querySelectorAll('input'), function (c) { if (c.value === p.id) c.checked = false; });
+      });
+      li.appendChild(nm); li.appendChild(x); $('pickList').appendChild(li);
+    });
+  }
+  function picksText() {
+    return 'よく行くお店（' + state.picks.length + '店）\n' + state.picks.map(function (p, i) {
+      return (i + 1) + '. ' + p.name + '（' + p.kind + (p.addr ? '・' + p.addr : '') + '）' + (p.lat != null ? ' 地図 ' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5) : '');
+    }).join('\n');
+  }
+  $('copyPicks').addEventListener('click', function () {
+    var t = picksText();
+    var manual = function () { $('pickText').hidden = false; $('pickText').value = t; $('pickText').select(); $('pickMsg').textContent = '下の枠の文字を長押しして、コピーしてください'; };
+    if (!navigator.clipboard) return manual();
+    navigator.clipboard.writeText(t).then(function () { $('pickMsg').textContent = 'コピーしました。Claudeとの会話に貼り付けてください'; }, manual);
+  });
+
+  function filterStores() {
+    var w = Matcher.normalize($('storeFilter').value);
+    [].forEach.call($('storeList').children, function (li) { li.hidden = !!w && Matcher.normalize(li.getAttribute('data-name')).indexOf(w) < 0; });
+  }
+  $('storeFilter').addEventListener('input', filterStores);
+
   function showStores(promise, home) {
-    $('storeMsg').textContent = '探しています…'; $('storeList').innerHTML = '';
+    $('storeMsg').textContent = '探しています…'; $('storeList').innerHTML = ''; $('storeFilter').value = ''; $('storeFilter').hidden = true;
     promise.then(function (d) {
       var rows = StoreQuery.parseStores(d, home);
-      $('storeMsg').textContent = rows.length + '店見つかりました。トクバイに載っているお店を、データの置き場の stores.json に登録します。';
+      $('storeMsg').textContent = rows.length + '店見つかりました。' + (rows.length ? 'よく行くお店にチェックを入れてください。' : '');
+      $('storeFilter').hidden = rows.length < 8;
+      if ($('storeMsg').scrollIntoView) setTimeout(function () { $('storeMsg').scrollIntoView({ block: 'start' }); }, 0);
       rows.forEach(function (x) {
-        var li = document.createElement('li'); li.textContent = x.name + ' ';
-        var sp = document.createElement('span');
-        sp.textContent = x.kind + (x.dist != null ? '・約' + x.dist.toFixed(1) + 'km' : '') + (x.addr ? '・' + x.addr : '');
-        li.appendChild(sp);
-        var a = document.createElement('a'); a.href = 'https://www.google.com/search?q=' + encodeURIComponent('トクバイ ' + x.name); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'トクバイで探す';
-        li.appendChild(a); $('storeList').appendChild(li);
+        var li = document.createElement('li'); li.setAttribute('data-name', x.name);
+        var lb = document.createElement('label'); lb.className = 'pickrow';
+        var cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = x.id; cb.checked = isPicked(x.id);
+        cb.addEventListener('change', function () {
+          if (cb.checked && state.picks.length >= MAX_PICKS) { cb.checked = false; $('storeMsg').textContent = '選べるのは' + MAX_PICKS + '店までです'; return; }
+          setPick(x, cb.checked);
+        });
+        var body = document.createElement('div'); body.className = 'body'; body.textContent = x.name + ' ';
+        var sp = document.createElement('span'); sp.textContent = storeInfo(x); body.appendChild(sp);
+        lb.appendChild(cb); lb.appendChild(body); li.appendChild(lb);
+        if (x.lat != null) li.appendChild(link('地図', mapUrl(x)));
+        li.appendChild(link('トクバイで探す', 'https://www.google.com/search?q=' + encodeURIComponent('トクバイ ' + x.name)));
+        $('storeList').appendChild(li);
       });
     }).catch(function (e) { $('storeMsg').textContent = e.message; });
   }
@@ -384,7 +455,7 @@
   // 起動時
   $('ghOwner').value = state.gh.owner; $('ghRepo').value = state.gh.repo || 'kaimono-data'; $('ghToken').value = state.gh.token;
   $('range').value = String(state.range || 2500);
-  showHome(); renderAreas(); render(); fetchSales(false);
+  showHome(); renderAreas(); renderPicks(); render(); fetchSales(false);
 })();
 </script>
 </body>
