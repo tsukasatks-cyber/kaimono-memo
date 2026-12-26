@@ -160,7 +160,12 @@
 
   function synonymsList() { return Matcher.mergeSynonyms(state.synonyms); }
 
-  function yen(d) { return d.priceText || (d.price != null ? d.price.toLocaleString('ja-JP') + '円' : '価格不明'); }
+  function md(s) { var p = s.split('-'); return Number(p[1]) + '/' + Number(p[2]); }
+  function yen(d) {
+    var t = d.priceText || (d.price != null ? d.price.toLocaleString('ja-JP') + '円' : '価格不明');
+    if (d.until) t += '（' + (d.from === d.until ? md(d.until) + 'だけ' : (d.later ? md(d.from) + '〜' : '') + md(d.until) + 'まで') + '）';
+    return t + (d.note ? '・' + d.note : '');
+  }
 
   function render() {
     var ul = $('list'); ul.innerHTML = '';
@@ -182,7 +187,7 @@
           var d = deals[0];
           var dv = document.createElement('div'); dv.className = 'deal';
           var a = document.createElement('a'); a.href = d.url || '#'; a.target = '_blank'; a.rel = 'noopener';
-          a.textContent = '今は' + d.store + 'が安い：' + d.name + ' ' + yen(d);
+          a.textContent = (d.later ? '' : '今は') + d.store + 'が安い：' + d.name + ' ' + yen(d);
           dv.appendChild(a);
           if (deals.length > 1) {
             var more = document.createElement('span'); more.className = 'more'; more.textContent = '（ほか' + (deals.length - 1) + '件）';

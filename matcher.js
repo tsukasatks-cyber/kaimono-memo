@@ -89,12 +89,23 @@
     return list;
   }
 
-  // 特売データから品目に合う商品を、安い順に返す
-  function findDeals(item, sales, synonyms) {
-    var out = [];
+  // 一般名（tags）がついた商品は、一般名で照らし合わせる（「卵」で「魚卵」や「新鮮卵のプリン」を拾わないため）
+  function matchesItem(item, it, synonyms) {
+    if (!it.tags || !it.tags.length) return matches(item, it.name, synonyms);
+    var syn = synonyms || DEFAULT_SYNONYMS, n = normalize(item), terms = termsFor(item, syn).terms;
+    if (it.tags.some(function (t) { return terms.indexOf(normalize(t)) >= 0; })) return true;
+    return n.length >= 2 && !entriesFor(item, syn).length && normalize(it.name).split(n + '不使用').join('').indexOf(n) >= 0;
+  }
+
+  function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+
+  // 特売データから品目に合う商品を、安い順に返す。期限（until）を過ぎた商品は出さない
+  function findDeals(item, sales, synonyms, today) {
+    var out = [], now = today || ymd(new Date());
     ((sales && sales.stores) || []).forEach(function (st) {
       (st.items || []).forEach(function (it) {
-        if (matches(item, it.name, synonyms)) out.push({ store: st.name, url: st.url, name: it.name, price: it.price, priceText: it.priceText });
+        if (it.until && it.until < now) return;
+        if (matchesItem(item, it, synonyms)) out.push({ store: st.name, url: st.url, name: it.name, price: it.price, priceText: it.priceText, note: it.note, from: it.from, until: it.until, later: !!(it.from && it.from > now) });
       });
     });
     out.sort(function (a, b) { return (a.price == null ? 1e12 : a.price) - (b.price == null ? 1e12 : b.price); });
