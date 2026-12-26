@@ -38,6 +38,7 @@
   li.item.done .name { text-decoration:line-through; color:var(--muted); }
   li.item .del { border:none; background:none; color:var(--muted); font-size:20px; padding:4px 8px; }
   .deal { margin:6px 0 0 36px; font-size:14px; color:var(--sale); }
+  .nodeal { margin:4px 0 0 36px; font-size:13px; color:var(--muted); }
   .deal a { color:inherit; }
   .deal .more { color:var(--muted); }
   .deal-list { margin:4px 0 0 36px; font-size:13px; color:var(--muted); }
@@ -129,10 +130,11 @@
     <button id="addSyn" style="margin-top:10px">足す</button>
     <div class="msg" id="synMsg"></div>
   </details>
+  <div class="msg">画面の版：4（2026/12/26）</div>
 </main>
 
-<script src="matcher.js"></script>
-<script src="storequery.js"></script>
+<script src="matcher.js?v=4"></script>
+<script src="storequery.js?v=4"></script>
 <script>
 (function () {
   'use strict';
@@ -197,6 +199,8 @@
             more.addEventListener('click', function () { list.hidden = !list.hidden; });
             li.appendChild(dv); li.appendChild(list);
           } else li.appendChild(dv);
+        } else {
+          var nd = document.createElement('div'); nd.className = 'nodeal'; nd.textContent = '登録したお店の特売にはありません'; li.appendChild(nd);
         }
       }
       ul.appendChild(li);
